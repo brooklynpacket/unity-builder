@@ -1,5 +1,10 @@
 # Unity - Builder
 
+Emmet - how to update:
+`yarn install` to update packages
+`yarn build` to rebuild index.js and index.js.map
+`npx oxlint --fix` to list out issus with any typescript source changes (I've modified the mac setup to support module install)
+
 (Not affiliated with Unity Technologies)
 
 GitHub Action to

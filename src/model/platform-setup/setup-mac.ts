@@ -16,7 +16,7 @@ class SetupMac {
       await SetupMac.installUnityHub(buildParameters);
     }
 
-    !fs.existsSync(unityEditorPath.replace(/"/g, ''))
+    const _ = !fs.existsSync(unityEditorPath.replace(/"/g, ''))
       ? await SetupMac.installUnity(buildParameters)
       : await SetupMac.updateUnity(buildParameters);
 
@@ -133,7 +133,11 @@ class SetupMac {
     await SetupMac.executeUnityHubCLI('install-modules', buildParameters, silent);
   }
 
-  private static async executeUnityHubCLI(method: string, buildParameters: BuildParameters, silent = false) {
+  private static async executeUnityHubCLI(
+    method: string,
+    buildParameters: BuildParameters,
+    silent = false,
+  ) {
     const unityEditorPath = `/Applications/Unity/Hub/Editor/${buildParameters.editorVersion}`;
     const key = `Cache-MacOS-UnityEditor-With-Module-${buildParameters.targetPlatform}@${buildParameters.editorVersion}`;
 
@@ -169,7 +173,9 @@ class SetupMac {
       ignoreReturnCode: true,
     });
     if (!silent && errorCode) {
-      throw new Error(`There was an error installing the Unity Editor. See logs above for details.`);
+      throw new Error(
+        `There was an error installing the Unity Editor. See logs above for details.`,
+      );
     }
 
     if (buildParameters.cacheUnityInstallationOnMac) {
