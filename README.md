@@ -8,6 +8,8 @@ into an existing Editor) live in our CLI fork, [brooklynpacket/game-ci-cli](http
 on its `brooklynpacket/builder` branch. The `cliRepo` input defaults to that fork. Pin `cliVersion` to one of its
 release tags.
 
+mkdir -p ~/.config/husky && echo 'export PATH="$HOME/.local/share/mise/shims:$PATH"' >> ~/.config/husky/init.sh
+
 PRs in both repos target `brooklynpacket/builder`. `main` mirrors upstream only.
 
 To update this action (tools come from `mise.toml`: `mise install`):
