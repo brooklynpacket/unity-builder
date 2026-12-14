@@ -2,7 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as cache from '@actions/cache';
 import * as exec from '@actions/exec';
-import { binaryNameFor, downloadCli, resolveLatestTag } from './download-cli';
+import {
+  binaryNameFor,
+  bundlePathFor,
+  downloadCli,
+  downloadCliBundle,
+  resolveLatestTag,
+  validateCliRef,
+} from './download-cli';
 
 vi.mock('@actions/exec');
 vi.mock('@actions/cache');
@@ -377,5 +384,87 @@ describe('downloadCli', () => {
 
     expect(binaryPath).toContain(binaryNameFor(process.platform));
     expect(exec.exec).not.toHaveBeenCalled();
+  });
+});
+
+describe('validateCliRef', () => {
+  it.each(['bp-cli-v1', 'v0.1.41-bp.1', 'brooklynpacket/builder', '433c71e8a0b1c2d3'])(
+    'accepts %s',
+    (ref) => {
+      expect(validateCliRef(ref)).toBe(ref);
+    },
+  );
+
+  it.each(['', '-x', '../main', 'a..b', 'has space', 'tag?x=1', '/leading'])(
+    'rejects %j',
+    (ref) => {
+      expect(() => validateCliRef(ref)).toThrow(/Invalid cliRef/);
+    },
+  );
+});
+
+describe('downloadCliBundle', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.mocked(fs.mkdir).mockResolvedValue(undefined);
+    vi.mocked(fs.writeFile).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.resetAllMocks();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('downloads dist/index.js at the ref and writes it to the bundle path', async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => 'console.log("cli")',
+    })) as unknown as typeof fetch;
+
+    const bundlePath = await downloadCliBundle('brooklynpacket/game-ci-cli', 'bp-cli-v1');
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/brooklynpacket/game-ci-cli/bp-cli-v1/dist/index.js',
+    );
+    expect(bundlePath).toBe(bundlePathFor('brooklynpacket/game-ci-cli', 'bp-cli-v1'));
+    expect(bundlePath).toContain('brooklynpacket_game-ci-cli-bp-cli-v1');
+    expect(fs.writeFile).toHaveBeenCalledWith(bundlePath, 'console.log("cli")');
+  });
+
+  it('works with a commit SHA', async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => '',
+    })) as unknown as typeof fetch;
+
+    await downloadCliBundle(
+      'brooklynpacket/game-ci-cli',
+      'e19b99c711fda311135e2321f26e94fc7d609a75',
+    );
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/brooklynpacket/game-ci-cli/e19b99c711fda311135e2321f26e94fc7d609a75/dist/index.js',
+    );
+  });
+
+  it('rejects a bad ref without fetching', async () => {
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(downloadCliBundle('brooklynpacket/game-ci-cli', '../main')).rejects.toThrow(
+      /Invalid cliRef/,
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('throws a clear error when the download fails', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 404 })) as unknown as typeof fetch;
+
+    await expect(downloadCliBundle('brooklynpacket/game-ci-cli', 'bp-cli-v9')).rejects.toThrow(
+      /404.*Check that the ref exists/,
+    );
+    expect(fs.writeFile).not.toHaveBeenCalled();
   });
 });

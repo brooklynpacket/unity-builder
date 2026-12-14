@@ -23,8 +23,14 @@ inputs:
     required: false
     default: 'brooklynpacket/game-ci-cli'
     description:
-      'GitHub repository (owner/name) to install the game-ci CLI from. BrooklynPacket defaults to its fork, which
+      'GitHub repository (owner/name) to get the game-ci CLI from. BrooklynPacket defaults to its fork, which
       carries our build script and macOS changes; set "game-ci/cli" to use upstream.'
+  cliRef:
+    required: false
+    default: 'bp-cli-v1'
+    description:
+      'Git tag or commit SHA in cliRepo whose committed dist/index.js bundle is run with Node. While set, cliVersion is
+      ignored. Set it to an empty string to install a release binary of cliVersion instead.'
   githubToken:
     required: false
     default: '${{ github.token }}'

@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as core from '@actions/core';
 import * as exec from '@actions/exec';
 import { buildCliArgs } from './build-args';
-import { DEFAULT_CLI_REPO, downloadCli } from './download-cli';
+import { DEFAULT_CLI_REPO, downloadCli, downloadCliBundle } from './download-cli';
 import { resolveProjectPath } from './resolve-project-path';
 
 export async function run() {
@@ -24,7 +24,19 @@ export async function run() {
     // through rather than left to a GITHUB_TOKEN env var.
     const githubToken = core.getInput('githubToken') || '';
     const cliRepo = core.getInput('cliRepo') || DEFAULT_CLI_REPO;
-    const cliPath = await downloadCli(cliVersion, githubToken, cliRepo);
+    // With cliRef set, run the CLI's committed Node bundle from that tag or
+    // commit with this action's own Node; otherwise install a release binary.
+    const cliRef = core.getInput('cliRef');
+    let cliCommand: string;
+    let cliArgsPrefix: string[] = [];
+    if (cliRef) {
+      core.info(`Using the game-ci CLI bundle from ${cliRepo}@${cliRef} (cliVersion is ignored)`);
+      cliCommand = process.execPath;
+      cliArgsPrefix = [await downloadCliBundle(cliRepo, cliRef)];
+    } else {
+      core.info(`Using the game-ci CLI release ${cliVersion} from ${cliRepo}`);
+      cliCommand = await downloadCli(cliVersion, githubToken, cliRepo);
+    }
 
     const projectPath = resolveProjectPath({
       input: core.getInput('projectPath'),
@@ -47,7 +59,9 @@ export async function run() {
     // suppress the alert (GitHub Code Scanning's default setup has no
     // inline-suppression-comment mechanism - that was legacy LGTM.com
     // behavior); the alert needs dismissing via the Security tab/API.
-    const exitCode = await exec.exec(cliPath, args, { ignoreReturnCode: true });
+    const exitCode = await exec.exec(cliCommand, [...cliArgsPrefix, ...args], {
+      ignoreReturnCode: true,
+    });
 
     // Matches the original action's engineExitCode output: 0 on success,
     // otherwise the exit code of whichever step (activation or build) - or,

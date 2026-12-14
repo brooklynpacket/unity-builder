@@ -292,6 +292,9 @@ exports.validateCliRepo = validateCliRepo;
 exports.binaryNameFor = binaryNameFor;
 exports.resolveLatestTag = resolveLatestTag;
 exports.downloadCli = downloadCli;
+exports.validateCliRef = validateCliRef;
+exports.bundlePathFor = bundlePathFor;
+exports.downloadCliBundle = downloadCliBundle;
 const fs = __importStar(__nccwpck_require__(93977));
 const os = __importStar(__nccwpck_require__(70612));
 const path = __importStar(__nccwpck_require__(49411));
@@ -490,6 +493,41 @@ async function downloadCli(version, githubToken, repo = exports.DEFAULT_CLI_REPO
     await saveToCache(resolvedVersion, repo);
     return binaryPath;
 }
+const CLI_REF_PATTERN = /^\w[\w./-]*$/;
+/** Rejects anything but a plain tag, branch or commit SHA, since the value goes into a download URL. */
+function validateCliRef(ref) {
+    if (!CLI_REF_PATTERN.test(ref) || ref.includes('..')) {
+        throw new Error(`Invalid cliRef "${ref}": expected a git tag, branch or commit SHA.`);
+    }
+    return ref;
+}
+/** Where downloadCliBundle writes the bundle for a given repo and ref. */
+function bundlePathFor(repo, ref) {
+    const folder = `${repo}-${ref}`.replace(/[^\w.-]/g, '_');
+    return path.join(os.tmpdir(), 'game-ci-cli-src', folder, 'index.js');
+}
+/**
+ * Downloads the CLI's Node bundle (`dist/index.js`, committed in the CLI
+ * repo) at a git tag or commit, for running with this action's own Node.
+ * The bundle embeds the build script and platform scripts, so it needs no
+ * release binaries: publishing a version is just pushing a tag. Not cached,
+ * so a run always gets exactly what the ref points to.
+ */
+async function downloadCliBundle(repo, ref) {
+    validateCliRepo(repo);
+    validateCliRef(ref);
+    const url = `https://raw.githubusercontent.com/${repo}/${ref}/dist/index.js`;
+    core.info(`Downloading game-ci CLI bundle from ${repo}@${ref} via ${url}`);
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Failed to download the game-ci CLI bundle from ${repo}@${ref}: ` +
+            `GitHub returned ${response.status} for ${url}. Check that the ref exists and the repository is public.`);
+    }
+    const bundlePath = bundlePathFor(repo, ref);
+    await fs.mkdir(path.dirname(bundlePath), { recursive: true });
+    await fs.writeFile(bundlePath, await response.text());
+    return bundlePath;
+}
 
 
 /***/ }),
@@ -559,7 +597,20 @@ async function run() {
         // through rather than left to a GITHUB_TOKEN env var.
         const githubToken = core.getInput('githubToken') || '';
         const cliRepo = core.getInput('cliRepo') || download_cli_1.DEFAULT_CLI_REPO;
-        const cliPath = await (0, download_cli_1.downloadCli)(cliVersion, githubToken, cliRepo);
+        // With cliRef set, run the CLI's committed Node bundle from that tag or
+        // commit with this action's own Node; otherwise install a release binary.
+        const cliRef = core.getInput('cliRef');
+        let cliCommand;
+        let cliArgsPrefix = [];
+        if (cliRef) {
+            core.info(`Using the game-ci CLI bundle from ${cliRepo}@${cliRef} (cliVersion is ignored)`);
+            cliCommand = process.execPath;
+            cliArgsPrefix = [await (0, download_cli_1.downloadCliBundle)(cliRepo, cliRef)];
+        }
+        else {
+            core.info(`Using the game-ci CLI release ${cliVersion} from ${cliRepo}`);
+            cliCommand = await (0, download_cli_1.downloadCli)(cliVersion, githubToken, cliRepo);
+        }
         const projectPath = (0, resolve_project_path_1.resolveProjectPath)({
             input: core.getInput('projectPath'),
             existsSync: fs.existsSync,
@@ -579,7 +630,9 @@ async function run() {
         // suppress the alert (GitHub Code Scanning's default setup has no
         // inline-suppression-comment mechanism - that was legacy LGTM.com
         // behavior); the alert needs dismissing via the Security tab/API.
-        const exitCode = await exec.exec(cliPath, args, { ignoreReturnCode: true });
+        const exitCode = await exec.exec(cliCommand, [...cliArgsPrefix, ...args], {
+            ignoreReturnCode: true,
+        });
         // Matches the original action's engineExitCode output: 0 on success,
         // otherwise the exit code of whichever step (activation or build) - or,
         // for providerStrategy=local-system, whichever stage of the

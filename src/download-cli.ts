@@ -238,3 +238,50 @@ export async function downloadCli(
 
   return binaryPath;
 }
+
+const CLI_REF_PATTERN = /^\w[\w./-]*$/;
+
+/** Rejects anything but a plain tag, branch or commit SHA, since the value goes into a download URL. */
+export function validateCliRef(ref: string): string {
+  if (!CLI_REF_PATTERN.test(ref) || ref.includes('..')) {
+    throw new Error(`Invalid cliRef "${ref}": expected a git tag, branch or commit SHA.`);
+  }
+
+  return ref;
+}
+
+/** Where downloadCliBundle writes the bundle for a given repo and ref. */
+export function bundlePathFor(repo: string, ref: string): string {
+  const folder = `${repo}-${ref}`.replace(/[^\w.-]/g, '_');
+
+  return path.join(os.tmpdir(), 'game-ci-cli-src', folder, 'index.js');
+}
+
+/**
+ * Downloads the CLI's Node bundle (`dist/index.js`, committed in the CLI
+ * repo) at a git tag or commit, for running with this action's own Node.
+ * The bundle embeds the build script and platform scripts, so it needs no
+ * release binaries: publishing a version is just pushing a tag. Not cached,
+ * so a run always gets exactly what the ref points to.
+ */
+export async function downloadCliBundle(repo: string, ref: string): Promise<string> {
+  validateCliRepo(repo);
+  validateCliRef(ref);
+
+  const url = `https://raw.githubusercontent.com/${repo}/${ref}/dist/index.js`;
+  core.info(`Downloading game-ci CLI bundle from ${repo}@${ref} via ${url}`);
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(
+      `Failed to download the game-ci CLI bundle from ${repo}@${ref}: ` +
+        `GitHub returned ${response.status} for ${url}. Check that the ref exists and the repository is public.`,
+    );
+  }
+
+  const bundlePath = bundlePathFor(repo, ref);
+  await fs.mkdir(path.dirname(bundlePath), { recursive: true });
+  await fs.writeFile(bundlePath, await response.text());
+
+  return bundlePath;
+}
