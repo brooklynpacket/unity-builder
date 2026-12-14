@@ -287,6 +287,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.DEFAULT_CLI_REPO = void 0;
+exports.validateCliRepo = validateCliRepo;
 exports.binaryNameFor = binaryNameFor;
 exports.resolveLatestTag = resolveLatestTag;
 exports.downloadCli = downloadCli;
@@ -296,7 +298,16 @@ const path = __importStar(__nccwpck_require__(49411));
 const cache = __importStar(__nccwpck_require__(27799));
 const core = __importStar(__nccwpck_require__(42186));
 const exec = __importStar(__nccwpck_require__(71514));
-const CLI_REPO = 'game-ci/cli';
+/** Upstream CLI repository; the cliRepo input can point at a fork that publishes the same release assets. */
+exports.DEFAULT_CLI_REPO = 'game-ci/cli';
+const CLI_REPO_PATTERN = /^[\w-][\w.-]*\/[\w-][\w.-]*$/;
+/** Rejects anything that isn't a plain owner/name, since the value goes into download URLs. */
+function validateCliRepo(repo) {
+    if (!CLI_REPO_PATTERN.test(repo)) {
+        throw new Error(`Invalid cliRepo "${repo}": expected a GitHub repository in owner/name form.`);
+    }
+    return repo;
+}
 /** The binary's name once extracted - matches release-cli.yml's per-platform `binary` matrix value. */
 function binaryNameFor(platform) {
     return platform === 'win32' ? 'game-ci.exe' : 'game-ci';
@@ -315,7 +326,7 @@ function binaryNameFor(platform) {
  * know how to resolve "latest" itself, by design, since which tag it's
  * fetched at IS the version it installs.
  */
-async function resolveLatestTag(fetchFn = fetch, githubToken) {
+async function resolveLatestTag(fetchFn = fetch, githubToken, repo = exports.DEFAULT_CLI_REPO) {
     const headers = { Accept: 'application/vnd.github+json' };
     // Actions runners share IPs across many concurrent jobs from unrelated
     // repos/orgs, so the unauthenticated rate limit (60 req/hour per IP) gets
@@ -339,7 +350,7 @@ async function resolveLatestTag(fetchFn = fetch, githubToken) {
     const token = githubToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
     if (token)
         headers.Authorization = `Bearer ${token}`;
-    const response = await fetchFn(`https://api.github.com/repos/${CLI_REPO}/releases/latest`, {
+    const response = await fetchFn(`https://api.github.com/repos/${validateCliRepo(repo)}/releases/latest`, {
         headers,
     });
     if (!response.ok) {
@@ -351,8 +362,12 @@ async function resolveLatestTag(fetchFn = fetch, githubToken) {
     }
     return body.tag_name;
 }
-function cacheDirFor(version) {
-    return path.join(os.tmpdir(), 'game-ci-cli-cache', version);
+/** Binaries from a fork use their own cache entries so they can never be mixed up with upstream's. */
+function repoCacheSegment(repo) {
+    return repo === exports.DEFAULT_CLI_REPO ? '' : `${repo.replace(/\//g, '-')}-`;
+}
+function cacheDirFor(version, repo) {
+    return path.join(os.tmpdir(), 'game-ci-cli-cache', `${repoCacheSegment(repo)}${version}`);
 }
 /**
  * Includes platform+arch, not just version: darwin-x64 and darwin-arm64
@@ -361,15 +376,15 @@ function cacheDirFor(version) {
  * (this cache's previous scheme) can't tell them apart and would let one
  * architecture's binary get restored onto the other's runner.
  */
-function cacheKeyFor(version) {
-    return `game-ci-cli-${version}-${process.platform}-${process.arch}`;
+function cacheKeyFor(version, repo) {
+    return `game-ci-cli-${repoCacheSegment(repo)}${version}-${process.platform}-${process.arch}`;
 }
-async function restoreFromCache(version) {
+async function restoreFromCache(version, repo) {
     if (!cache.isFeatureAvailable())
         return null;
-    const cacheDir = cacheDirFor(version);
+    const cacheDir = cacheDirFor(version, repo);
     try {
-        const hitKey = await cache.restoreCache([cacheDir], cacheKeyFor(version));
+        const hitKey = await cache.restoreCache([cacheDir], cacheKeyFor(version, repo));
         if (!hitKey)
             return null;
         const binaryPath = path.join(cacheDir, binaryNameFor(process.platform));
@@ -384,11 +399,11 @@ async function restoreFromCache(version) {
         return null;
     }
 }
-async function saveToCache(version) {
+async function saveToCache(version, repo) {
     if (!cache.isFeatureAvailable())
         return;
     try {
-        await cache.saveCache([cacheDirFor(version)], cacheKeyFor(version));
+        await cache.saveCache([cacheDirFor(version, repo)], cacheKeyFor(version, repo));
     }
     catch (error) {
         // A cache miss on save (e.g. another concurrent job already saved this
@@ -419,16 +434,18 @@ async function saveToCache(version) {
  * so it's a cache miss by construction, never a stale hit.
  *
  * @param version A release tag (e.g. "v0.1.0"), or "latest".
+ * @param repo The GitHub repository (owner/name) whose releases and install.sh to use.
  */
-async function downloadCli(version, githubToken) {
-    const resolvedVersion = version === 'latest' ? await resolveLatestTag(fetch, githubToken) : version;
-    const cached = await restoreFromCache(resolvedVersion);
+async function downloadCli(version, githubToken, repo = exports.DEFAULT_CLI_REPO) {
+    validateCliRepo(repo);
+    const resolvedVersion = version === 'latest' ? await resolveLatestTag(fetch, githubToken, repo) : version;
+    const cached = await restoreFromCache(resolvedVersion, repo);
     if (cached)
         return cached;
-    const destDir = cacheDirFor(resolvedVersion);
+    const destDir = cacheDirFor(resolvedVersion, repo);
     await fs.mkdir(destDir, { recursive: true });
-    const installScriptUrl = `https://raw.githubusercontent.com/${CLI_REPO}/${resolvedVersion}/scripts/install.sh`;
-    core.info(`Installing game-ci CLI ${resolvedVersion} via ${installScriptUrl}`);
+    const installScriptUrl = `https://raw.githubusercontent.com/${repo}/${resolvedVersion}/scripts/install.sh`;
+    core.info(`Installing game-ci CLI ${resolvedVersion} from ${repo} via ${installScriptUrl}`);
     // Fetched and written to a file, then run as `bash <path> <args...>`,
     // rather than piped straight into a `bash -c '... "$0" ...'` wrapper: a
     // curl-into-bash one-liner needs resolvedVersion/destDir interpolated
@@ -470,7 +487,7 @@ async function downloadCli(version, githubToken) {
     if (!binaryPath) {
         throw new Error(`Failed to install the game-ci CLI ${resolvedVersion}: install.sh produced no output.`);
     }
-    await saveToCache(resolvedVersion);
+    await saveToCache(resolvedVersion, repo);
     return binaryPath;
 }
 
@@ -541,7 +558,8 @@ async function run() {
         // download-cli.ts's resolveLatestTag for why this has to be threaded
         // through rather than left to a GITHUB_TOKEN env var.
         const githubToken = core.getInput('githubToken') || '';
-        const cliPath = await (0, download_cli_1.downloadCli)(cliVersion, githubToken);
+        const cliRepo = core.getInput('cliRepo') || download_cli_1.DEFAULT_CLI_REPO;
+        const cliPath = await (0, download_cli_1.downloadCli)(cliVersion, githubToken, cliRepo);
         const projectPath = (0, resolve_project_path_1.resolveProjectPath)({
             input: core.getInput('projectPath'),
             existsSync: fs.existsSync,

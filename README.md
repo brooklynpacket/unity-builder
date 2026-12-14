@@ -1,5 +1,22 @@
 # Unity - Builder
 
+## BrooklynPacket fork
+
+This action is a thin wrapper that downloads and runs the game-ci CLI. Our build changes (the
+default build script's Android Build Profile and Addressables fixes, and installing macOS modules
+into an existing Editor) live in our CLI fork, [brooklynpacket/game-ci-cli](https://github.com/brooklynpacket/game-ci-cli),
+on its `brooklynpacket/builder` branch. The `cliRepo` input defaults to that fork. Pin `cliVersion` to one of its
+release tags.
+
+PRs in both repos target `brooklynpacket/builder`. `main` mirrors upstream only.
+
+To update this action (tools come from `mise.toml`: `mise install`):
+
+- `mise exec -- yarn install` to update packages
+- `mise exec -- yarn lint`, `yarn typecheck` and `yarn test` to check changes
+- `mise exec -- yarn build` to regenerate `dist/index.js` and `dist/index.js.map`, which must be committed
+- mise exec -- yarn test:ci to test 
+
 (Not affiliated with Unity Technologies)
 
 GitHub Action to

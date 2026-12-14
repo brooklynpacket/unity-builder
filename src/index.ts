@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as core from '@actions/core';
 import * as exec from '@actions/exec';
 import { buildCliArgs } from './build-args';
-import { downloadCli } from './download-cli';
+import { DEFAULT_CLI_REPO, downloadCli } from './download-cli';
 import { resolveProjectPath } from './resolve-project-path';
 
 export async function run() {
@@ -23,7 +23,8 @@ export async function run() {
     // download-cli.ts's resolveLatestTag for why this has to be threaded
     // through rather than left to a GITHUB_TOKEN env var.
     const githubToken = core.getInput('githubToken') || '';
-    const cliPath = await downloadCli(cliVersion, githubToken);
+    const cliRepo = core.getInput('cliRepo') || DEFAULT_CLI_REPO;
+    const cliPath = await downloadCli(cliVersion, githubToken, cliRepo);
 
     const projectPath = resolveProjectPath({
       input: core.getInput('projectPath'),

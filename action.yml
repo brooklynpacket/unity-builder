@@ -19,6 +19,12 @@ inputs:
     description:
       'Release tag of the game-ci/cli binary to install and run (e.g. "v0.1.0"). Defaults to the latest release; pin
       this for reproducible builds.'
+  cliRepo:
+    required: false
+    default: 'brooklynpacket/game-ci-cli'
+    description:
+      'GitHub repository (owner/name) to install the game-ci CLI from. BrooklynPacket defaults to its fork, which
+      carries our build script and macOS changes; set "game-ci/cli" to use upstream.'
   githubToken:
     required: false
     default: '${{ github.token }}'

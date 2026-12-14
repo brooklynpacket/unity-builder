@@ -303,6 +303,55 @@ describe('downloadCli', () => {
     );
   });
 
+  it('uses a fork repository for both the latest-release lookup and install.sh', async () => {
+    globalThis.fetch = vi.fn(async (url: string) => {
+      if (url.includes('/releases/latest')) {
+        return { ok: true, status: 200, json: async () => ({ tag_name: 'v0.2.0-bp.1' }) };
+      }
+      return { ok: true, status: 200, text: async () => 'echo mock install.sh' };
+    }) as unknown as typeof fetch;
+    vi.mocked(exec.exec).mockImplementation(async (_cmd, _args, options) => {
+      options?.listeners?.stdout?.(Buffer.from('/tmp/game-ci\n'));
+      return 0;
+    });
+
+    await downloadCli('latest', undefined, 'brooklynpacket/game-ci-cli');
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.github.com/repos/brooklynpacket/game-ci-cli/releases/latest',
+      expect.anything(),
+    );
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/brooklynpacket/game-ci-cli/v0.2.0-bp.1/scripts/install.sh',
+    );
+  });
+
+  it('caches a fork repository under its own key', async () => {
+    vi.mocked(cache.isFeatureAvailable).mockReturnValue(true);
+    vi.mocked(cache.restoreCache).mockResolvedValue(undefined);
+    mockInstallScriptFetch();
+    vi.mocked(exec.exec).mockImplementation(async (_cmd, _args, options) => {
+      options?.listeners?.stdout?.(Buffer.from('/tmp/game-ci\n'));
+      return 0;
+    });
+
+    await downloadCli('v0.1.32', undefined, 'brooklynpacket/game-ci-cli');
+
+    expect(cache.restoreCache).toHaveBeenCalledWith(
+      [expect.stringContaining('brooklynpacket-game-ci-cli-v0.1.32')],
+      `game-ci-cli-brooklynpacket-game-ci-cli-v0.1.32-${process.platform}-${process.arch}`,
+    );
+  });
+
+  it('rejects a cliRepo that is not owner/name', async () => {
+    globalThis.fetch = vi.fn() as unknown as typeof fetch;
+
+    await expect(downloadCli('v0.1.32', undefined, 'evil.example/x/../y')).rejects.toThrow(
+      /Invalid cliRepo/,
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it('throws a clear error when the install.sh fetch fails', async () => {
     globalThis.fetch = vi.fn(async () => ({
       ok: false,
