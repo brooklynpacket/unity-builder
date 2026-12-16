@@ -27,7 +27,7 @@ inputs:
       carries our build script and macOS changes; set "game-ci/cli" to use upstream.'
   cliRef:
     required: false
-    default: 'bp-cli-v1'
+    default: 'bp-cli-v2'
     description:
       'Git tag or commit SHA in cliRepo whose committed dist/index.js bundle is run with Node. While set, cliVersion is
       ignored. Set it to an empty string to install a release binary of cliVersion instead.'
